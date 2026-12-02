@@ -39,7 +39,7 @@
 		"concurrently": "^10.0.6",
 		"cookie": "^2.0.1",
 		"eslint": "^10.13.0",
-		"eslint-config-prettier": "10.1.8",
+		"eslint-config-prettier": "10.1.9",
 		"eslint-plugin-svelte": "^3.23.1",
 		"flowbite": "^4.0.2",
 		"flowbite-svelte": "^1.33.1",
