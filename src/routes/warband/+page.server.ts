@@ -22,8 +22,14 @@ export const load = async ({ locals }) => {
 		.from('profiles')
 		.select('public_id')
 		.eq('id', user.id)
-		.single();
+		.maybeSingle();
 	if (profileError) throw profileError;
+	if (!profile) {
+		console.warn('Authenticated user has no profile; restarting sign-in.');
+		const { error } = await locals.supabase.auth.signOut({ scope: 'local' });
+		if (error) throw error;
+		throw redirect(303, '/auth');
+	}
 	const { data: syncState, error: syncError } = await admin
 		.from('user_sync_state')
 		.select('account_count')
