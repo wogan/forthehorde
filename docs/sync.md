@@ -29,6 +29,8 @@ Set the Supabase Auth Site URL to the app origin and allow the app callback URL 
 A user logs into the website via Battle.net OAuth, and we get an access token with the `openid` and `wow.profile` scopes.
 The callback upserts the user's `profiles` row. If the last successful account sync was within the past hour, it redirects directly to `/warband`; otherwise it redirects to `/sync`. The sync page starts the account task and waits for it to finish before redirecting to `/warband`, which reads the saved data from Supabase. The task upserts characters, extended/protected data, media, professions, guilds, and sync state with the Supabase user UUID.
 
+Opening `/warband` does not start a sync. It loads characters with their saved extended data, guilds, and media in one query alongside the account sync state, then checks the loaded characters for unavailable details. Indexes support the profile's level-sorted roster and unavailable-detail lookup.
+
 ## Local Supabase
 
 The local Supabase stack requires Docker and the Supabase CLI.

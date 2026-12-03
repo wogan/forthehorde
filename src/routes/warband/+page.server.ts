@@ -2,6 +2,20 @@ import { redirect } from '@sveltejs/kit';
 import type { Character } from '#lib/model.ts';
 import { createSupabaseAdminClient } from '#lib/supabase/admin.ts';
 
+type CharacterRow = {
+	id: string;
+	blizzard_character_id: number;
+	name: string;
+	realm: string;
+	class: string;
+	race: string;
+	level: number;
+	gender: string;
+	faction: string;
+	character_extended: { active_spec: string | null; guilds: { name: string } | null } | null;
+	character_media: { avatar: string; inset: string; main_raw: string } | null;
+};
+
 export const load = async ({ locals }) => {
 	const {
 		data: { session },
@@ -30,79 +44,45 @@ export const load = async ({ locals }) => {
 		if (error) throw error;
 		throw redirect(303, '/auth');
 	}
-	const { data: syncState, error: syncError } = await admin
-		.from('user_sync_state')
-		.select('account_count')
-		.eq('user_id', user.id)
-		.eq('resource', 'account-profile')
-		.maybeSingle();
+	const [syncResult, charactersResult] = await Promise.all([
+		admin
+			.from('user_sync_state')
+			.select('account_count')
+			.eq('user_id', user.id)
+			.eq('resource', 'account-profile')
+			.maybeSingle(),
+		locals.supabase
+			.from('characters')
+			.select(
+				'id,blizzard_character_id,name,realm,class,race,level,gender,faction,character_extended(active_spec,guilds(name)),character_media(avatar,inset,main_raw)'
+			)
+			.eq('public_profile_id', profile.public_id)
+			.order('level', { ascending: false })
+			.overrideTypes<CharacterRow[], { merge: false }>()
+	]);
+
+	const { data: syncState, error: syncError } = syncResult;
 	if (syncError) throw syncError;
-
-	const { data: characterRows, error: charactersError } = await locals.supabase
-		.from('characters')
-		.select('id,blizzard_character_id,name,realm,class,race,level,gender,faction')
-		.eq('public_profile_id', profile.public_id)
-		.order('level', { ascending: false });
+	const { data: characterRows, error: charactersError } = charactersResult;
 	if (charactersError) throw charactersError;
-
-	const ids = characterRows.map(({ id }) => id);
-	let extendedRows: {
-		character_id: string;
-		active_spec: string | null;
-		guild_id: string | null;
-	}[] = [];
-	let mediaRows: {
-		character_id: string;
-		avatar: string;
-		inset: string;
-		main_raw: string;
-	}[] = [];
-	let guildRows: { id: string; name: string }[] = [];
 	let unavailableDetailsCount = 0;
-
-	if (ids.length > 0) {
+	if (characterRows.length > 0) {
 		const { data: unavailable, error: detailError } = await admin
 			.from('character_sync_state')
 			.select('character_id')
-			.in('character_id', ids)
+			.in(
+				'character_id',
+				characterRows.map(({ id }) => id)
+			)
 			.in('resource', ['profile', 'protected', 'media', 'professions'])
 			.not('last_error', 'is', null);
 		if (detailError) throw detailError;
 		unavailableDetailsCount = new Set(unavailable.map((row) => row.character_id)).size;
-
-		const { data, error } = await locals.supabase
-			.from('character_extended')
-			.select('character_id,active_spec,guild_id')
-			.in('character_id', ids);
-		if (error) throw error;
-		extendedRows = data;
-
-		const { data: media, error: mediaError } = await locals.supabase
-			.from('character_media')
-			.select('character_id,avatar,inset,main_raw')
-			.in('character_id', ids);
-		if (mediaError) throw mediaError;
-		mediaRows = media;
-
-		const guildIds = [
-			...new Set(extendedRows.flatMap((row) => (row.guild_id ? [row.guild_id] : [])))
-		];
-		if (guildIds.length > 0) {
-			const { data: guilds, error: guildError } = await locals.supabase
-				.from('guilds')
-				.select('id,name')
-				.in('id', guildIds);
-			if (guildError) throw guildError;
-			guildRows = guilds;
-		}
 	}
 
-	const extendedById = new Map(extendedRows.map((row) => [row.character_id, row]));
-	const mediaById = new Map(mediaRows.map((row) => [row.character_id, row]));
-	const guildById = new Map(guildRows.map((row) => [row.id, row]));
 	const characters: Character[] = characterRows.map((row) => {
-		const extended = extendedById.get(row.id);
-		const media = mediaById.get(row.id);
+		const extended = row.character_extended;
+		const media = row.character_media;
 		return {
 			id: Number(row.blizzard_character_id),
 			name: row.name,
@@ -114,7 +94,7 @@ export const load = async ({ locals }) => {
 			faction: row.faction,
 			extra: Promise.resolve({
 				spec: extended?.active_spec ?? undefined,
-				guild: extended?.guild_id ? guildById.get(extended.guild_id)?.name : undefined
+				guild: extended?.guilds?.name ?? undefined
 			}),
 			media: Promise.resolve({
 				main: media?.main_raw ?? '',

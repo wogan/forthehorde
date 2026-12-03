@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createClient } from '@supabase/supabase-js';
 
 const mocks = vi.hoisted(() => ({ from: vi.fn() }));
 vi.mock('#lib/supabase/admin.ts', () => ({
@@ -21,10 +22,147 @@ function event(signOut: ReturnType<typeof vi.fn>) {
 	} as unknown as Parameters<typeof load>[0];
 }
 
-describe('warband profile recovery', () => {
+describe('warband loader', () => {
 	afterEach(() => {
 		vi.restoreAllMocks();
 		vi.resetAllMocks();
+	});
+
+	describe('warband roster loading', () => {
+		function setup(responses: Record<string, unknown>, failedTable?: string) {
+			const requests: { table: string; url: URL; role: string }[] = [];
+			const makeClient = (role: string) =>
+				createClient('http://localhost:54321', 'test-key', {
+					global: {
+						fetch: async (input) => {
+							const url = new URL(String(input));
+							const table = url.pathname.split('/').pop()!;
+							requests.push({ table, url, role });
+							const failed = table === failedTable;
+							return new Response(
+								JSON.stringify(failed ? { message: 'Query failed' } : responses[table]),
+								{
+									status: failed ? 500 : 200,
+									headers: { 'Content-Type': 'application/json' }
+								}
+							);
+						}
+					}
+				});
+			const admin = makeClient('admin');
+			const userClient = makeClient('user');
+			mocks.from.mockImplementation(admin.from.bind(admin));
+			const request = {
+				locals: {
+					supabase: {
+						auth: {
+							getSession: vi.fn().mockResolvedValue({ data: { session: {} }, error: null }),
+							getUser: vi.fn().mockResolvedValue({ data: { user: { id: 'user-1' } }, error: null })
+						},
+						from: userClient.from.bind(userClient)
+					}
+				}
+			} as unknown as Parameters<typeof load>[0];
+			return { request, requests };
+		}
+
+		it('loads joined details and counts each character with unavailable resources once', async () => {
+			const { request, requests } = setup({
+				profiles: { public_id: 'profile-1' },
+				user_sync_state: { account_count: 2 },
+				characters: [
+					{
+						id: 'character-1',
+						blizzard_character_id: 123,
+						name: 'Thrall',
+						realm: 'Realm',
+						class: 'Shaman',
+						race: 'Orc',
+						level: 90,
+						gender: 'Male',
+						faction: 'Horde',
+						character_extended: { active_spec: 'Enhancement', guilds: { name: 'Horde' } },
+						character_media: { avatar: 'avatar', inset: 'inset', main_raw: 'main' }
+					},
+					{
+						id: 'character-2',
+						blizzard_character_id: 456,
+						name: 'Alt',
+						realm: 'Realm',
+						class: 'Mage',
+						race: 'Orc',
+						level: 1,
+						gender: 'Female',
+						faction: 'Horde',
+						character_extended: null,
+						character_media: null
+					}
+				],
+				character_sync_state: [{ character_id: 'character-1' }, { character_id: 'character-1' }]
+			});
+
+			const result = await load(request);
+			expect(result.accountCount).toBe(2);
+			expect(result.unavailableDetailsCount).toBe(1);
+			expect(result.characters.map(({ name }) => name)).toEqual(['Thrall', 'Alt']);
+			expect(await result.characters[0].extra).toEqual({ spec: 'Enhancement', guild: 'Horde' });
+			expect(await result.characters[0].media).toEqual({
+				main: 'main',
+				avatar: 'avatar',
+				inset: 'inset'
+			});
+			expect(await result.characters[1].extra).toEqual({ spec: undefined, guild: undefined });
+			expect(await result.characters[1].media).toEqual({ main: '', avatar: '', inset: '' });
+
+			const roster = requests.find(({ table }) => table === 'characters')!;
+			expect(roster.role).toBe('user');
+			expect(roster.url.searchParams.get('select')).toContain(
+				'character_extended(active_spec,guilds(name))'
+			);
+			expect(roster.url.searchParams.get('select')).toContain(
+				'character_media(avatar,inset,main_raw)'
+			);
+			expect(roster.url.searchParams.get('public_profile_id')).toBe('eq.profile-1');
+			expect(roster.url.searchParams.get('order')).toBe('level.desc');
+			const errors = requests.find(({ table }) => table === 'character_sync_state')!;
+			expect(errors.role).toBe('admin');
+			expect(errors.url.searchParams.get('character_id')).toBe('in.(character-1,character-2)');
+			expect(errors.url.searchParams.get('resource')).toBe(
+				'in.(profile,protected,media,professions)'
+			);
+			expect(errors.url.searchParams.get('last_error')).toBe('not.is.null');
+			expect(requests).toHaveLength(4);
+		});
+
+		it('returns an empty roster when no characters or sync state exist', async () => {
+			const { request } = setup({
+				profiles: { public_id: 'profile-1' },
+				user_sync_state: null,
+				characters: [],
+				character_sync_state: []
+			});
+			expect(await load(request)).toEqual({
+				characters: [],
+				accountCount: null,
+				unavailableDetailsCount: 0
+			});
+		});
+
+		it.each(['user_sync_state', 'characters', 'character_sync_state'])(
+			'surfaces a failure querying %s',
+			async (table) => {
+				const { request } = setup(
+					{
+						profiles: { public_id: 'profile-1' },
+						user_sync_state: null,
+						characters: [{ id: 'character-1' }],
+						character_sync_state: []
+					},
+					table
+				);
+				await expect(load(request)).rejects.toMatchObject({ message: 'Query failed' });
+			}
+		);
 	});
 
 	it('clears a session without a profile and restarts sign-in', async () => {
