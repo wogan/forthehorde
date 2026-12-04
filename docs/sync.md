@@ -31,6 +31,8 @@ The callback upserts the user's `profiles` row. If the last successful account s
 
 Opening `/warband` does not start a sync. It loads characters with their saved extended data, guilds, and media in one query alongside the account sync state, then checks the loaded characters for unavailable details. Indexes support the profile's level-sorted roster and unavailable-detail lookup.
 
+For Warband performance investigations, search Vercel Runtime Logs for `warband_timing`. Each log records a stage and its duration in milliseconds, without user or character identifiers. `session`, `user`, `profile`, and `loader_exit` describe the work before the page loader returns, redirects, or fails; `account_state`, `characters`, `unavailable_details`, and `warband_data` describe the streamed data work. The account and character queries run concurrently, so their times should not be added together. For successful responses, the browser's Network panel also shows the pre-stream timings in the `Server-Timing` response header. These server timings do not measure browser navigation, network latency, or when the loading animation is painted; use the browser's Network and Performance panels for those.
+
 ## Local Supabase
 
 The local Supabase stack requires Docker and the Supabase CLI.

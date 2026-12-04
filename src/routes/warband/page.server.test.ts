@@ -58,6 +58,7 @@ describe('warband loader', () => {
 			const userClient = makeClient('user');
 			mocks.from.mockImplementation(admin.from.bind(admin));
 			const request = {
+				setHeaders: vi.fn(),
 				locals: {
 					supabase: {
 						auth: {
@@ -192,6 +193,39 @@ describe('warband loader', () => {
 			expect(finished).toBe(false);
 			release();
 			await expect(warband).resolves.toMatchObject({ characters: [] });
+		});
+
+		it('reports timings without including account identifiers', async () => {
+			const log = vi.spyOn(console, 'info').mockImplementation(() => {});
+			const { request } = setup({
+				profiles: { public_id: 'profile-1' },
+				user_sync_state: null,
+				characters: [],
+				character_sync_state: []
+			});
+
+			await (
+				await load(request)
+			).warband;
+
+			expect(request.setHeaders).toHaveBeenCalledWith({
+				'server-timing': expect.stringMatching(
+					/^session;dur=\d+(?:\.\d+)?, user;dur=\d+(?:\.\d+)?, profile;dur=\d+(?:\.\d+)?, loader;dur=\d+(?:\.\d+)?$/
+				)
+			});
+			const entries = log.mock.calls.filter(([message]) => message === 'warband_timing');
+			expect(entries.map(([, fields]) => fields.stage)).toEqual(
+				expect.arrayContaining([
+					'session',
+					'user',
+					'profile',
+					'loader_exit',
+					'characters',
+					'warband_data'
+				])
+			);
+			expect(JSON.stringify(entries)).not.toContain('user-1');
+			expect(JSON.stringify(entries)).not.toContain('profile-1');
 		});
 	});
 
