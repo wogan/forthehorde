@@ -47,7 +47,7 @@ The initial migration snapshots `schema/schema.sql`; migrations are the source o
 
 ## Production deployment
 
-On pushes to `main`, GitHub Actions validates the app, applies pending production migrations, deploys Trigger.dev tasks, then builds and deploys to Vercel. The Vercel Git integration is disabled for `main` by `vercel.json`; other branches can still produce previews. Keep automatic production deployments disabled in any Trigger.dev Git integration as well.
+On pushes to `main`, GitHub Actions validates the app, builds the Vercel deployment, applies pending production migrations, deploys Trigger.dev tasks, then deploys to Vercel. Pull requests run validation without a production deployment job. The **Deploy production** workflow can also be run manually from `main` in GitHub Actions; it runs the same validation before deploying. The Vercel Git integration is disabled for `main` by `vercel.json`; other branches can still produce previews. Keep automatic production deployments disabled in any Trigger.dev Git integration as well.
 
 The SvelteKit Vercel adapter deploys the app's functions to Sydney (`syd1`), close to the Supabase database. The region is configured in `vite.config.ts` and takes effect on the next deployment.
 
@@ -62,7 +62,7 @@ Configure these repository secrets under **Settings > Secrets and variables > Ac
 
 Set the production application variables listed above in Vercel, and set `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `BATTLE_NET_CLIENT_ID`, and `BATTLE_NET_CLIENT_SECRET` in the Trigger.dev production environment. CI and Trigger.dev use Node 26; configure Vercel to use Node 26 as well. Keep `package-lock.json` up to date for reproducible installs and Trigger.dev deployments. The pinned `trigger.dev` CLI and `@trigger.dev/sdk` versions must match; Dependabot groups their version updates for review.
 
-The first run expects a new project without conflicting application tables. Later migrations and task changes must be compatible with the currently deployed application, which remains live during deployment. A Vercel rollback does not revert database migrations or Trigger.dev deployments.
+The first run expects a new project without conflicting application tables. Later migrations and task changes must be compatible with the currently deployed application, which remains live during deployment. Building before changing production avoids applying migrations when the Vercel build fails, but deployment is not atomic. If a later step fails, inspect the workflow log and the state of Supabase migrations and Trigger.dev before fixing the failure and rerunning **Deploy production** from `main`. A Vercel rollback does not revert database migrations or Trigger.dev deployments; restore compatibility across all three services before rolling back.
 
 Character and guild data is read from Supabase after the sync task finishes. Guild member counts and achievement points remain nullable because the character profile endpoint does not provide those values.
 
