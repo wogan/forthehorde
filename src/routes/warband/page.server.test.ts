@@ -29,7 +29,11 @@ describe('warband loader', () => {
 	});
 
 	describe('warband roster loading', () => {
-		function setup(responses: Record<string, unknown>, failedTable?: string) {
+		function setup(
+			responses: Record<string, unknown>,
+			failedTable?: string,
+			characterGate?: Promise<void>
+		) {
 			const requests: { table: string; url: URL; role: string }[] = [];
 			const makeClient = (role: string) =>
 				createClient('http://localhost:54321', 'test-key', {
@@ -38,6 +42,7 @@ describe('warband loader', () => {
 							const url = new URL(String(input));
 							const table = url.pathname.split('/').pop()!;
 							requests.push({ table, url, role });
+							if (table === 'characters') await characterGate;
 							const failed = table === failedTable;
 							return new Response(
 								JSON.stringify(failed ? { message: 'Query failed' } : responses[table]),
@@ -101,7 +106,7 @@ describe('warband loader', () => {
 				character_sync_state: [{ character_id: 'character-1' }, { character_id: 'character-1' }]
 			});
 
-			const result = await load(request);
+			const result = await (await load(request)).warband;
 			expect(result.accountCount).toBe(2);
 			expect(result.unavailableDetailsCount).toBe(1);
 			expect(result.characters.map(({ name }) => name)).toEqual(['Thrall', 'Alt']);
@@ -141,7 +146,7 @@ describe('warband loader', () => {
 				characters: [],
 				character_sync_state: []
 			});
-			expect(await load(request)).toEqual({
+			expect(await (await load(request)).warband).toEqual({
 				characters: [],
 				accountCount: null,
 				unavailableDetailsCount: 0
@@ -160,9 +165,34 @@ describe('warband loader', () => {
 					},
 					table
 				);
-				await expect(load(request)).rejects.toMatchObject({ message: 'Query failed' });
+				await expect((await load(request)).warband).rejects.toMatchObject({
+					message: 'Query failed'
+				});
 			}
 		);
+
+		it('returns before the roster query finishes', async () => {
+			let release!: () => void;
+			const gate = new Promise<void>((resolve) => (release = resolve));
+			const { request } = setup(
+				{
+					profiles: { public_id: 'profile-1' },
+					user_sync_state: null,
+					characters: [],
+					character_sync_state: []
+				},
+				undefined,
+				gate
+			);
+
+			const { warband } = await load(request);
+			let finished = false;
+			void warband.then(() => (finished = true));
+			await Promise.resolve();
+			expect(finished).toBe(false);
+			release();
+			await expect(warband).resolves.toMatchObject({ characters: [] });
+		});
 	});
 
 	it('clears a session without a profile and restarts sign-in', async () => {

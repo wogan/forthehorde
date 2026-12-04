@@ -1,6 +1,7 @@
 import { redirect } from '@sveltejs/kit';
 import type { Character } from '#lib/model.ts';
 import { createSupabaseAdminClient } from '#lib/supabase/admin.ts';
+import type { PageServerLoad } from './$types';
 
 type CharacterRow = {
 	id: string;
@@ -16,7 +17,7 @@ type CharacterRow = {
 	character_media: { avatar: string; inset: string; main_raw: string } | null;
 };
 
-export const load = async ({ locals }) => {
+export const load = (async ({ locals }) => {
 	const {
 		data: { session },
 		error: sessionError
@@ -44,19 +45,31 @@ export const load = async ({ locals }) => {
 		if (error) throw error;
 		throw redirect(303, '/auth');
 	}
+	const warband = loadWarband(locals.supabase, admin, user.id, profile.public_id);
+	// Mark early rejections as handled until SvelteKit starts streaming the original promise.
+	void warband.catch(() => {});
+	return { warband };
+}) satisfies PageServerLoad;
+
+async function loadWarband(
+	supabase: App.Locals['supabase'],
+	admin: ReturnType<typeof createSupabaseAdminClient>,
+	userId: string,
+	publicProfileId: string
+) {
 	const [syncResult, charactersResult] = await Promise.all([
 		admin
 			.from('user_sync_state')
 			.select('account_count')
-			.eq('user_id', user.id)
+			.eq('user_id', userId)
 			.eq('resource', 'account-profile')
 			.maybeSingle(),
-		locals.supabase
+		supabase
 			.from('characters')
 			.select(
 				'id,blizzard_character_id,name,realm,class,race,level,gender,faction,character_extended(active_spec,guilds(name)),character_media(avatar,inset,main_raw)'
 			)
-			.eq('public_profile_id', profile.public_id)
+			.eq('public_profile_id', publicProfileId)
 			.order('level', { ascending: false })
 			.overrideTypes<CharacterRow[], { merge: false }>()
 	]);
@@ -109,4 +122,4 @@ export const load = async ({ locals }) => {
 		accountCount: syncState?.account_count ?? null,
 		unavailableDetailsCount
 	};
-};
+}

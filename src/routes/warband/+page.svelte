@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { Character, slugify } from '#lib/model.ts';
+	import { resolve } from '$app/paths';
 	import classIcons from '#lib/data/classes.json';
 	import Media from './media.svelte';
 
@@ -11,153 +12,199 @@
 	const MAX_LEVEL = 90;
 
 	let { data } = $props();
-
-	let maxLevelCount = $derived(data.characters.filter((c) => c.level === MAX_LEVEL).length);
-	let chars = $derived([...data.characters].sort((a, b) => b.level - a.level));
 </script>
 
 <div class="warband">
-	<header class="page-header">
-		<div>
-			<p class="eyebrow"><span aria-hidden="true"></span> Your collection</p>
-			<h1>Your warband<span class="heading-dot">.</span></h1>
-			<p class="intro">All your adventures, gathered in one place.</p>
+	{#await data.warband}
+		<div class="loading-warband" role="status">
+			<span class="loading-spinner" aria-hidden="true"></span>
+			<p>Loading your warband...</p>
 		</div>
-		<div class="summary" aria-label="Warband summary">
-			<div class="summary-item">
-				<span class="summary-value">{data.characters.length}</span>
-				<span class="summary-label">Characters</span>
+	{:then warband}
+		{@const maxLevelCount = warband.characters.filter((c) => c.level === MAX_LEVEL).length}
+		{@const chars = [...warband.characters].sort((a, b) => b.level - a.level)}
+		<header class="page-header">
+			<div>
+				<p class="eyebrow"><span aria-hidden="true"></span> Your collection</p>
+				<h1>Your warband<span class="heading-dot">.</span></h1>
+				<p class="intro">All your adventures, gathered in one place.</p>
 			</div>
-			{#if data.accountCount !== null}
+			<div class="summary" aria-label="Warband summary">
 				<div class="summary-item">
-					<span class="summary-value">{data.accountCount}</span>
-					<span class="summary-label">{data.accountCount === 1 ? 'Account' : 'Accounts'}</span>
+					<span class="summary-value">{warband.characters.length}</span>
+					<span class="summary-label">Characters</span>
 				</div>
-			{/if}
-			{#if maxLevelCount > 0}
-				<div class="summary-item">
-					<span class="summary-value">{maxLevelCount}</span>
-					<span class="summary-label">Max level</span>
-				</div>
-			{/if}
-		</div>
-	</header>
+				{#if warband.accountCount !== null}
+					<div class="summary-item">
+						<span class="summary-value">{warband.accountCount}</span>
+						<span class="summary-label">{warband.accountCount === 1 ? 'Account' : 'Accounts'}</span>
+					</div>
+				{/if}
+				{#if maxLevelCount > 0}
+					<div class="summary-item">
+						<span class="summary-value">{maxLevelCount}</span>
+						<span class="summary-label">Max level</span>
+					</div>
+				{/if}
+			</div>
+		</header>
 
-	{#if data.unavailableDetailsCount > 0}
-		<div class="notice" role="status">
-			<span class="notice-icon" aria-hidden="true">!</span>
-			<p>
-				<strong>Some details are unavailable.</strong>
-				Blizzard did not return all details for {data.unavailableDetailsCount}
-				{data.unavailableDetailsCount === 1 ? 'character' : 'characters'}. Previously saved details
-				were kept.
-			</p>
-		</div>
-	{/if}
-
-	{#if data.characters.length > 0}
-		{#if maxLevelCount > 0}
-			<section class="featured" aria-label="Featured characters">
-				<div>
-					<p class="eyebrow">The journey continues</p>
-					<h2>At the top of their game</h2>
-					<p>
-						{maxLevelCount}
-						{maxLevelCount === 1 ? 'character has' : 'characters have'} reached max level.
-					</p>
-				</div>
-				<div class="featured-media"><Media characters={chars.slice(0, 4)} /></div>
-			</section>
+		{#if warband.unavailableDetailsCount > 0}
+			<div class="notice" role="status">
+				<span class="notice-icon" aria-hidden="true">!</span>
+				<p>
+					<strong>Some details are unavailable.</strong>
+					Blizzard did not return all details for {warband.unavailableDetailsCount}
+					{warband.unavailableDetailsCount === 1 ? 'character' : 'characters'}. Previously saved
+					details were kept.
+				</p>
+			</div>
 		{/if}
 
-		<section class="roster" aria-labelledby="roster-heading">
-			<div class="roster-heading">
-				<div>
-					<p class="eyebrow">Your characters</p>
-					<h2 id="roster-heading">The roster <span>{data.characters.length}</span></h2>
+		{#if warband.characters.length > 0}
+			{#if maxLevelCount > 0}
+				<section class="featured" aria-label="Featured characters">
+					<div>
+						<p class="eyebrow">The journey continues</p>
+						<h2>At the top of their game</h2>
+						<p>
+							{maxLevelCount}
+							{maxLevelCount === 1 ? 'character has' : 'characters have'} reached max level.
+						</p>
+					</div>
+					<div class="featured-media"><Media characters={chars.slice(0, 4)} /></div>
+				</section>
+			{/if}
+
+			<section class="roster" aria-labelledby="roster-heading">
+				<div class="roster-heading">
+					<div>
+						<p class="eyebrow">Your characters</p>
+						<h2 id="roster-heading">The roster <span>{warband.characters.length}</span></h2>
+					</div>
+					<p>Sorted by level <span class="scroll-hint"> &middot; Scroll for more details</span></p>
 				</div>
-				<p>Sorted by level <span class="scroll-hint"> &middot; Scroll for more details</span></p>
-			</div>
-			<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-			<div class="table-wrap" role="region" aria-label="Character roster" tabindex="0">
-				<table>
-					<thead>
-						<tr>
-							<th scope="col">Character</th>
-							<th scope="col">Class &amp; specialization</th>
-							<th scope="col">Race</th>
-							<th scope="col">Level</th>
-							<th scope="col">Faction</th>
-							<th scope="col">Guild</th>
-						</tr>
-					</thead>
-					<tbody>
-						{#each chars as c (c.id)}
+				<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+				<div class="table-wrap" role="region" aria-label="Character roster" tabindex="0">
+					<table>
+						<thead>
 							<tr>
-								<td>
-									<div class="character">
-										{#await c.media then media}
-											{#if media.avatar}
-												<img src={media.avatar} alt="" class="avatar" loading="lazy" />
-											{:else}
+								<th scope="col">Character</th>
+								<th scope="col">Class &amp; specialization</th>
+								<th scope="col">Race</th>
+								<th scope="col">Level</th>
+								<th scope="col">Faction</th>
+								<th scope="col">Guild</th>
+							</tr>
+						</thead>
+						<tbody>
+							{#each chars as c (c.id)}
+								<tr>
+									<td>
+										<div class="character">
+											{#await c.media then media}
+												{#if media.avatar}
+													<img src={media.avatar} alt="" class="avatar" loading="lazy" />
+												{:else}
+													<span class="avatar avatar-placeholder" aria-hidden="true">
+														{c.name.charAt(0)}
+													</span>
+												{/if}
+											{:catch}
 												<span class="avatar avatar-placeholder" aria-hidden="true">
 													{c.name.charAt(0)}
 												</span>
-											{/if}
-										{:catch}
-											<span class="avatar avatar-placeholder" aria-hidden="true">
-												{c.name.charAt(0)}
-											</span>
-										{/await}
-										<div class="character-name">
-											<strong>{c.name}</strong>
-											<span>{c.realm}</span>
-										</div>
-									</div>
-								</td>
-								<td>
-									<div class="class-name">
-										{#if icon(c)}<img src={icon(c)} alt="" class="class-icon" loading="lazy" />{/if}
-										<div>
-											<span class={slugify(c.cls)}>{c.cls}</span>
-											{#await c.extra}
-												<span class="subtext">-</span>
-											{:then extra}
-												<span class="subtext">{extra.spec || '-'}</span>
-											{:catch}
-												<span class="subtext">-</span>
 											{/await}
+											<div class="character-name">
+												<strong>{c.name}</strong>
+												<span>{c.realm}</span>
+											</div>
 										</div>
-									</div>
-								</td>
-								<td><span class="race">{c.race}</span><span class="subtext">{c.gender}</span></td>
-								<td><span class="level">{c.level}</span></td>
-								<td><span class={['faction', c.faction.toLowerCase()]}>{c.faction}</span></td>
-								{#await c.extra}
-									<td class="muted">-</td>
-								{:then extra}
-									<td class={{ muted: !extra.guild }}>{extra.guild || '-'}</td>
-								{:catch}
-									<td class="muted">-</td>
-								{/await}
-							</tr>
-						{/each}
-					</tbody>
-				</table>
-			</div>
-		</section>
-	{:else}
-		<section class="empty-state">
-			<p class="eyebrow">Your characters</p>
-			<h2>Your roster is empty</h2>
-			<p>No characters found. Have you logged into World of Warcraft in the last 30 days?</p>
-		</section>
-	{/if}
+									</td>
+									<td>
+										<div class="class-name">
+											{#if icon(c)}<img
+													src={icon(c)}
+													alt=""
+													class="class-icon"
+													loading="lazy"
+												/>{/if}
+											<div>
+												<span class={slugify(c.cls)}>{c.cls}</span>
+												{#await c.extra}
+													<span class="subtext">-</span>
+												{:then extra}
+													<span class="subtext">{extra.spec || '-'}</span>
+												{:catch}
+													<span class="subtext">-</span>
+												{/await}
+											</div>
+										</div>
+									</td>
+									<td><span class="race">{c.race}</span><span class="subtext">{c.gender}</span></td>
+									<td><span class="level">{c.level}</span></td>
+									<td><span class={['faction', c.faction.toLowerCase()]}>{c.faction}</span></td>
+									{#await c.extra}
+										<td class="muted">-</td>
+									{:then extra}
+										<td class={{ muted: !extra.guild }}>{extra.guild || '-'}</td>
+									{:catch}
+										<td class="muted">-</td>
+									{/await}
+								</tr>
+							{/each}
+						</tbody>
+					</table>
+				</div>
+			</section>
+		{:else}
+			<section class="empty-state">
+				<p class="eyebrow">Your characters</p>
+				<h2>Your roster is empty</h2>
+				<p>No characters found. Have you logged into World of Warcraft in the last 30 days?</p>
+			</section>
+		{/if}
+	{:catch}
+		<div class="empty-state" role="alert">
+			<h2>Could not load your warband</h2>
+			<p>Please <a href={resolve('/warband')} data-sveltekit-reload>try again</a>.</p>
+		</div>
+	{/await}
 </div>
 
 <style>
 	.warband {
 		padding: 3.75rem 0 6rem;
+	}
+
+	.loading-warband {
+		display: flex;
+		min-height: 40vh;
+		align-items: center;
+		justify-content: center;
+		gap: 0.9rem;
+		color: #d4cdc1;
+	}
+
+	.loading-spinner {
+		width: 1.5rem;
+		height: 1.5rem;
+		border: 2px solid #51473a;
+		border-top-color: #c99f67;
+		border-radius: 50%;
+		animation: spin 0.8s linear infinite;
+	}
+
+	@keyframes spin {
+		to {
+			transform: rotate(360deg);
+		}
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.loading-spinner {
+			animation: none;
+		}
 	}
 
 	.page-header {
