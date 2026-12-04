@@ -49,6 +49,8 @@ The initial migration snapshots `schema/schema.sql`; migrations are the source o
 
 On pushes to `main`, GitHub Actions validates the app, applies pending production migrations, deploys Trigger.dev tasks, then builds and deploys to Vercel. The Vercel Git integration is disabled for `main` by `vercel.json`; other branches can still produce previews. Keep automatic production deployments disabled in any Trigger.dev Git integration as well.
 
+The SvelteKit Vercel adapter deploys the app's functions to Sydney (`syd1`), close to the Supabase database. The region is configured in `vite.config.ts` and takes effect on the next deployment.
+
 Configure these repository secrets under **Settings > Secrets and variables > Actions**:
 
 - `SUPABASE_ACCESS_TOKEN`: a Supabase personal access token scoped to the production project, with read access to Project Settings, API Keys, and API Key Secrets.
