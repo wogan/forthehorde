@@ -1,6 +1,7 @@
 <script>
 	import { asset, resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import SignInLink from '#lib/SignInLink.svelte';
 	import '../app.css';
 	const { children, data } = $props();
 	const loggedin = $derived(!!data?.username);
@@ -34,11 +35,15 @@
 				About
 			</a>
 		</nav>
-		{#if loggedin}
-			<form method="POST" action={resolve('/logout')}>
-				<button type="submit">Log out <span aria-hidden="true">&#8599;</span></button>
-			</form>
-		{/if}
+		<div class="account">
+			{#if loggedin}
+				<form method="POST" action={resolve('/logout')}>
+					<button type="submit">Log out <span aria-hidden="true">&#8599;</span></button>
+				</form>
+			{:else}
+				<SignInLink variant="header" />
+			{/if}
+		</div>
 	</div>
 </header>
 
@@ -119,7 +124,7 @@
 		border-bottom-color: #c4975a;
 	}
 
-	form {
+	.account {
 		margin-left: auto;
 	}
 

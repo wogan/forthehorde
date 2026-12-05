@@ -12,16 +12,26 @@ export const GET: RequestHandler = async ({ locals, url, cookies }) => {
 	}
 
 	const code = url.searchParams.get('code');
-	if (!code) throw new Error('Supabase auth callback did not include an authorization code.');
+	if (!code) {
+		console.warn('Battle.net sign-in callback did not include an authorization code.');
+		throw redirect(303, '/auth?error=oauth_failed');
+	}
 
 	const { data, error } = await locals.supabase.auth.exchangeCodeForSession(code);
-	if (error) throw error;
+	if (error) {
+		console.warn('Battle.net sign-in code exchange failed.', error);
+		throw redirect(303, '/auth?error=oauth_failed');
+	}
 
 	const session = data.session;
 	const user = data.user;
-	if (!session || !user) throw new Error('Supabase did not return an authenticated user session.');
-	if (!session.provider_token) {
-		throw new Error('Battle.net did not return an access token for the requested profile scope.');
+	if (!session || !user || !session.provider_token) {
+		console.warn('Battle.net sign-in returned an incomplete session.');
+		if (session) {
+			const { error: signOutError } = await locals.supabase.auth.signOut({ scope: 'local' });
+			if (signOutError) throw signOutError;
+		}
+		throw redirect(303, '/auth?error=oauth_failed');
 	}
 
 	const blizzardUser = await userinfo(session.provider_token);

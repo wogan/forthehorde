@@ -27,8 +27,10 @@ export const load = async ({ locals, url }) => {
 			scopes: 'openid wow.profile'
 		}
 	});
-	if (error) throw error;
-	if (!data.url) throw new Error('Supabase did not return a Blizzard sign-in URL.');
+	if (error || !data.url) {
+		console.error('Unable to start Battle.net sign-in.', error);
+		return { error: 'We could not connect to Battle.net. Please try again.' };
+	}
 
 	throw redirect(303, data.url, { external: true });
 };

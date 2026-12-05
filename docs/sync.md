@@ -27,6 +27,7 @@ Set the Supabase Auth Site URL to the app origin and allow the app callback URL 
 ## Data sync
 
 A user logs into the website via Battle.net OAuth, and we get an access token with the `openid` and `wow.profile` scopes.
+If sign-in is cancelled or the callback is missing, expired, or incomplete, the sign-in page offers a retry. Incomplete sessions are cleared locally before retrying.
 The callback upserts the user's `profiles` row. It redirects to `/warband` when the last successful Retail sync and the last Forever attempt were both within the past hour; otherwise it redirects to `/sync`. The sync page starts the account task and waits for it to finish. Retail and Forever are synced independently, so a Forever failure does not invalidate a successful Retail sync. The page reports a partial failure and provides access to saved data. Retail sync upserts characters, extended/protected data, media, professions, guilds, and sync state with the Supabase user UUID.
 
 Opening `/warband` does not start a sync. It loads the selected product's saved characters and details alongside that product's sync state. The product selector remembers Retail or Forever in a first-party cookie; there is no combined roster. This release discovers the US region only. Forever records are read server-side after authentication and are excluded from existing public character and detail policies.

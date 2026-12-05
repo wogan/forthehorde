@@ -57,13 +57,87 @@
 	});
 </script>
 
-<h2>Syncing your warband</h2>
-<p role="status">{message}</p>
-{#if failed}
-	{#if signInRequired}
-		<a href={resolve('/auth')}>Sign in again</a>
+<svelte:head><title>Syncing | Warbands</title></svelte:head>
+
+<section class="sync" aria-labelledby="sync-heading">
+	<p class="eyebrow">Your collection</p>
+	<h1 id="sync-heading">
+		{failed ? 'Your sync needs attention' : 'Gathering your warband'}<span>.</span>
+	</h1>
+	<p role="status">{message}</p>
+	{#if !failed}
+		<p class="detail">
+			We're fetching your character information from Battle.net. Keep this page open while we
+			finish.
+		</p>
 	{:else}
-		<button type="button" onclick={sync}>Retry sync</button>
+		<div class="actions">
+			{#if signInRequired}
+				<a href={resolve('/auth')} data-sveltekit-preload-data={false} data-sveltekit-reload>
+					Sign in again
+				</a>
+			{:else}
+				<button type="button" onclick={sync}>Retry sync</button>
+			{/if}
+			<a href={resolve('/warband')} data-sveltekit-preload-data={false}>View saved warband</a>
+		</div>
 	{/if}
-	<a href={resolve('/warband')}>View saved warband</a>
-{/if}
+</section>
+
+<style>
+	.sync {
+		max-width: 650px;
+		margin: 5rem auto;
+		border: 1px solid #3b342d;
+		border-radius: 12px;
+		padding: 2.5rem;
+		background: #1b1b1c;
+	}
+	.eyebrow {
+		color: #c4975a;
+		font-size: 0.75rem;
+		font-weight: 700;
+		letter-spacing: 0.13em;
+		text-transform: uppercase;
+	}
+	h1 {
+		margin: 0.8rem 0 1rem;
+		font-family: Georgia, serif;
+		font-size: clamp(2.2rem, 5vw, 3.2rem);
+	}
+	h1 span {
+		color: #c4975a;
+	}
+	p:not(.eyebrow) {
+		color: #d7d0c4;
+		line-height: 1.7;
+	}
+	p.detail {
+		color: #aaa59c;
+	}
+	.actions {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 1.5rem;
+		margin-top: 2rem;
+	}
+	button {
+		border: 0;
+		border-radius: 6px;
+		padding: 0.85rem 1.15rem;
+		background: #c4975a;
+		color: #17120d;
+		font-weight: 700;
+		cursor: pointer;
+	}
+	button:hover {
+		background: #e2bd87;
+	}
+	@media (max-width: 600px) {
+		.sync {
+			margin: 3rem auto;
+			padding: 1.5rem;
+		}
+	}
+</style>

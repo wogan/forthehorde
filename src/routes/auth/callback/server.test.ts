@@ -12,9 +12,9 @@ vi.mock('#lib/supabase/admin.ts', () => ({
 
 import { GET } from './+server';
 
-function event() {
+function event(url = 'http://localhost/auth/callback?code=auth-code') {
 	return {
-		url: new URL('http://localhost/auth/callback?code=auth-code'),
+		url: new URL(url),
 		cookies: { delete: vi.fn() },
 		locals: {
 			supabase: {
@@ -23,6 +23,7 @@ function event() {
 						data: { session: { provider_token: 'token' }, user: { id: 'user-1' } },
 						error: null
 					}),
+					signOut: vi.fn().mockResolvedValue({ error: null }),
 					updateUser: vi.fn().mockResolvedValue({ error: null })
 				}
 			}
@@ -94,5 +95,36 @@ describe('authentication callback sync routing', () => {
 		maybeSingle.mockResolvedValue({ data: null, error });
 
 		await expect(GET(event())).rejects.toBe(error);
+	});
+
+	it('offers a retry when the callback code is missing or expired', async () => {
+		const missing = event('http://localhost/auth/callback');
+		await expect(GET(missing)).rejects.toMatchObject({
+			status: 303,
+			location: '/auth?error=oauth_failed'
+		});
+
+		const expired = event();
+		vi.mocked(expired.locals.supabase.auth.exchangeCodeForSession).mockResolvedValue({
+			data: { session: null, user: null },
+			error: new Error('expired') as never
+		});
+		await expect(GET(expired)).rejects.toMatchObject({
+			status: 303,
+			location: '/auth?error=oauth_failed'
+		});
+	});
+
+	it('clears incomplete sessions so retry can start a fresh sign-in', async () => {
+		const request = event();
+		vi.mocked(request.locals.supabase.auth.exchangeCodeForSession).mockResolvedValue({
+			data: { session: { provider_token: null } as never, user: { id: 'user-1' } as never },
+			error: null
+		});
+		await expect(GET(request)).rejects.toMatchObject({
+			status: 303,
+			location: '/auth?error=oauth_failed'
+		});
+		expect(request.locals.supabase.auth.signOut).toHaveBeenCalledWith({ scope: 'local' });
 	});
 });
