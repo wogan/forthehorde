@@ -67,6 +67,13 @@ describe('sync task endpoint', () => {
 		);
 	});
 
+	it('reports idle without starting a sync when there is no run', async () => {
+		const { request } = event();
+		expect(await (await GET(request)).json()).toEqual({ status: 'idle' });
+		expect(mocks.retrieve).not.toHaveBeenCalled();
+		expect(mocks.trigger).not.toHaveBeenCalled();
+	});
+
 	it('resumes an existing owned run instead of starting another', async () => {
 		mocks.retrieve.mockResolvedValue({
 			taskIdentifier: 'sync-account',

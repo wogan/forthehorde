@@ -31,16 +31,13 @@ function event(url = 'http://localhost/auth/callback?code=auth-code') {
 	} as unknown as Parameters<typeof GET>[0];
 }
 
-describe('authentication callback sync routing', () => {
+describe('authentication callback', () => {
 	const now = new Date('2026-11-23T01:00:00Z');
-	const eq = vi.fn();
-	const maybeSingle = vi.fn();
 
 	beforeEach(() => {
 		vi.useFakeTimers();
 		vi.setSystemTime(now);
 		mocks.userinfo.mockResolvedValue({ sub: 'account-1', battletag: 'User#1234' });
-		eq.mockReturnThis();
 		mocks.from.mockImplementation((table: string) => {
 			if (table === 'profiles') {
 				return {
@@ -51,9 +48,6 @@ describe('authentication callback sync routing', () => {
 					})
 				};
 			}
-			if (table === 'user_sync_state') {
-				return { select: () => ({ eq, maybeSingle }) };
-			}
 			throw new Error(`Unexpected table: ${table}`);
 		});
 	});
@@ -63,38 +57,18 @@ describe('authentication callback sync routing', () => {
 		vi.resetAllMocks();
 	});
 
-	it.each([
-		['a recent sync', '2026-11-23T00:59:59Z', '/warband'],
-		['a sync exactly one hour ago', '2026-11-23T00:00:00Z', '/warband'],
-		['an older sync', '2026-11-22T23:59:59Z', '/sync'],
-		['a future timestamp', '2026-11-23T01:00:01Z', '/sync'],
-		['no successful sync', null, '/sync']
-	])('routes after %s', async (_description, timestamp, destination) => {
-		maybeSingle.mockResolvedValue({
-			data: timestamp ? { last_successful_sync_at: timestamp, last_attempt_at: timestamp } : null,
-			error: null
+	it('redirects to the saved warband without checking or starting a sync', async () => {
+		const request = event();
+		await expect(GET(request)).rejects.toMatchObject({ status: 303, location: '/warband' });
+		expect(mocks.from).toHaveBeenCalledTimes(1);
+		expect(mocks.from).toHaveBeenCalledWith('profiles');
+		expect(request.locals.supabase.auth.updateUser).toHaveBeenCalledWith({
+			data: {
+				battletag: 'User#1234',
+				display_name: 'User',
+				public_profile_id: 'profile-1'
+			}
 		});
-
-		await expect(GET(event())).rejects.toMatchObject({ status: 303, location: destination });
-		expect(eq).toHaveBeenCalledWith('user_id', 'user-1');
-		expect(eq).toHaveBeenCalledWith('resource', 'account-profile');
-	});
-
-	it('syncs when Forever has never been attempted even if Retail is fresh', async () => {
-		maybeSingle
-			.mockResolvedValueOnce({
-				data: { last_successful_sync_at: '2026-11-23T00:59:59Z' },
-				error: null
-			})
-			.mockResolvedValueOnce({ data: null, error: null });
-		await expect(GET(event())).rejects.toMatchObject({ status: 303, location: '/sync' });
-	});
-
-	it('surfaces errors reading sync state', async () => {
-		const error = new Error('Database unavailable');
-		maybeSingle.mockResolvedValue({ data: null, error });
-
-		await expect(GET(event())).rejects.toBe(error);
 	});
 
 	it('offers a retry when the callback code is missing or expired', async () => {

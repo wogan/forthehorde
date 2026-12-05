@@ -209,6 +209,7 @@
 				{:else if !warband.lastSuccessfulSyncAt}
 					<h2>Not synced yet</h2>
 					<p>Sync your account to discover your characters.</p>
+					<a href={resolve('/sync')}>Sync your characters &#8594;</a>
 				{:else}
 					<h2>Your roster is empty</h2>
 					<p>

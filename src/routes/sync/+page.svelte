@@ -4,70 +4,84 @@
 	import { onMount } from 'svelte';
 	import { progressMessage, type SyncProgress } from '#lib/sync-progress.ts';
 
-	let message = $state('Starting your character sync...');
+	let message = $state('Checking for a sync in progress...');
+	let checking = $state(true);
 	let started = $state(false);
 	let failed = $state(false);
 	let signInRequired = $state(false);
 	let retailFailed = $state(false);
 	let controller: AbortController;
 
-	async function sync() {
+	async function monitor(signal: AbortSignal) {
+		while (!signal.aborted) {
+			const response = await fetch(resolve('/sync/run'), { signal, cache: 'no-store' });
+			const result = await response.json();
+			if (!response.ok || result.status === 'failed') {
+				signInRequired = response.status === 401;
+				throw new Error(result.error || 'Could not check the sync status.');
+			}
+			checking = false;
+			if (result.status === 'idle') {
+				started = false;
+				message = 'Sync your account to update your characters.';
+				return;
+			}
+			if (result.status === 'completed') {
+				if (result.foreverStatus === 'failed') {
+					failed = true;
+					message =
+						'Retail synced, but Forever could not be updated. Your saved data is still available.';
+					return;
+				}
+				await goto(resolve('/warband'));
+				return;
+			}
+			if (result.status !== 'running') throw new Error('Unexpected sync status. Please retry.');
+			started = true;
+			if (result.progress) {
+				const progress: SyncProgress = result.progress;
+				message = progressMessage(progress);
+				retailFailed = 'retailFailed' in progress && progress.retailFailed;
+			} else if (result.queued) {
+				message = 'Waiting for a sync worker...';
+			} else {
+				message = 'Starting your character sync...';
+			}
+			await new Promise((resolve) => setTimeout(resolve, 2000));
+		}
+	}
+
+	async function sync(start: boolean) {
 		controller?.abort();
 		controller = new AbortController();
 		const signal = controller.signal;
 		failed = false;
+		checking = true;
 		started = false;
 		signInRequired = false;
 		retailFailed = false;
-		message = 'Starting your character sync...';
-
+		message = start ? 'Starting your character sync...' : 'Checking for a sync in progress...';
 		try {
-			const start = await fetch(resolve('/sync/run'), { method: 'POST', signal });
-			if (!start.ok) {
-				const result = await start.json();
-				signInRequired = start.status === 401;
-				throw new Error(result.error || 'Could not start the sync.');
-			}
-
-			started = true;
-			message = 'Syncing your characters. This may take a few minutes...';
-			while (!signal.aborted) {
-				const response = await fetch(resolve('/sync/run'), { signal, cache: 'no-store' });
-				const result = await response.json();
-				if (!response.ok || result.status === 'failed') {
+			if (start) {
+				const response = await fetch(resolve('/sync/run'), { method: 'POST', signal });
+				if (!response.ok) {
+					const result = await response.json();
 					signInRequired = response.status === 401;
-					throw new Error(result.error || 'Could not check the sync status.');
+					throw new Error(result.error || 'Could not start the sync.');
 				}
-				if (result.status === 'completed') {
-					if (result.foreverStatus === 'failed') {
-						failed = true;
-						message =
-							'Retail synced, but Forever could not be updated. Your saved data is still available.';
-						return;
-					}
-					if (result.progress) {
-						const progress: SyncProgress = result.progress;
-						message = progressMessage(progress);
-						retailFailed = 'retailFailed' in progress && progress.retailFailed;
-					} else if (result.queued) {
-						message = 'Waiting for a sync worker...';
-					} else {
-						message = 'Starting your character sync...';
-					}
-					await goto(resolve('/warband'));
-					return;
-				}
-				await new Promise((resolve) => setTimeout(resolve, 2000));
+				started = true;
 			}
+			await monitor(signal);
 		} catch (error) {
 			if (signal.aborted) return;
+			checking = false;
 			failed = true;
 			message = error instanceof Error ? error.message : 'Sync failed. Please retry.';
 		}
 	}
 
 	onMount(() => {
-		void sync();
+		void sync(false);
 		return () => controller?.abort();
 	});
 </script>
@@ -77,7 +91,11 @@
 <section class="sync" aria-labelledby="sync-heading">
 	<p class="eyebrow">Your collection</p>
 	<h1 id="sync-heading">
-		{failed ? 'Your sync needs attention' : 'Gathering your warband'}<span>.</span>
+		{failed
+			? 'Your sync needs attention'
+			: started || checking
+				? 'Gathering your warband'
+				: 'Sync your warband'}<span>.</span>
 	</h1>
 	<p role="status">{message}</p>
 	{#if !failed}
@@ -89,6 +107,12 @@
 		{#if retailFailed}
 			<p class="detail">Retail could not be updated. We'll still try to update WoW: Forever.</p>
 		{/if}
+		{#if !checking && !started}
+			<div class="actions">
+				<button type="button" onclick={() => sync(true)}>Start sync</button>
+				<a href={resolve('/warband')} data-sveltekit-preload-data={false}>View saved warband</a>
+			</div>
+		{/if}
 	{:else}
 		<div class="actions">
 			{#if signInRequired}
@@ -96,7 +120,7 @@
 					Sign in again
 				</a>
 			{:else}
-				<button type="button" onclick={sync}>Retry sync</button>
+				<button type="button" onclick={() => sync(true)}>Retry sync</button>
 			{/if}
 			<a href={resolve('/warband')} data-sveltekit-preload-data={false}>View saved warband</a>
 		</div>

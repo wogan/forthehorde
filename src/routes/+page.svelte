@@ -91,7 +91,7 @@
 				<div>
 					<span>03</span>
 					<h3>Explore</h3>
-					<p>We'll sync your characters and bring you to your warband.</p>
+					<p>Open your warband and sync your characters when you're ready.</p>
 				</div>
 			</div>
 		</section>

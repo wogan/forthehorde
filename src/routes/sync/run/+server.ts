@@ -63,7 +63,7 @@ export const GET: RequestHandler = async (event) => {
 	if (!auth) return json({ error: 'Please sign in before syncing.' }, { status: 401 });
 
 	const id = event.cookies.get(cookieName);
-	if (!id) return json({ error: 'No sync is in progress.' }, { status: 404 });
+	if (!id) return json({ status: 'idle' });
 	const run = await ownedRun(id, auth.user.id);
 	if (!run) {
 		event.cookies.delete(cookieName, { path: '/sync' });
