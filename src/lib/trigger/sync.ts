@@ -1,4 +1,5 @@
-import { logger, queue, task } from '@trigger.dev/sdk';
+import { logger, metadata, queue, task } from '@trigger.dev/sdk';
+import type { ProductProgress } from '#lib/sync-progress.ts';
 import { syncForever } from './sync-forever.ts';
 import { syncRetail } from './sync-retail.ts';
 
@@ -37,16 +38,23 @@ export const syncAccount = task({
 	queue: syncQueue,
 	run: async (payload: SyncAccountInput): Promise<SyncAccountOutput> => {
 		if (!isSyncAccountInput(payload)) throw new Error('Invalid sync input.');
+		let retailFailed = false;
+		const report = (progress: ProductProgress) => {
+			metadata.set('progress', { ...progress, retailFailed });
+		};
 		let retail: SyncAccountOutput | undefined;
 		let retailError: unknown;
 		try {
-			retail = await syncRetail(payload);
+			report({ stage: 'discovering', product: 'retail' });
+			retail = await syncRetail(payload, report);
 		} catch (error) {
 			retailError = error;
+			retailFailed = true;
 		}
 		let foreverStatus: 'success' | 'failed' = 'success';
 		try {
-			await syncForever(payload.token, payload.user_id);
+			report({ stage: 'discovering', product: 'forever' });
+			await syncForever(payload.token, payload.user_id, report);
 		} catch (error) {
 			foreverStatus = 'failed';
 			logger.warn('Forever account sync failed', {
@@ -57,5 +65,9 @@ export const syncAccount = task({
 		if (retailError) throw retailError;
 		if (!retail) throw new Error('Retail sync returned no result.');
 		return { ...retail, forever_status: foreverStatus };
+	},
+	catchError: async () => {
+		metadata.set('progress', { stage: 'retrying' });
+		await metadata.flush();
 	}
 });

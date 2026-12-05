@@ -2,10 +2,13 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { onMount } from 'svelte';
+	import { progressMessage, type SyncProgress } from '#lib/sync-progress.ts';
 
 	let message = $state('Starting your character sync...');
+	let started = $state(false);
 	let failed = $state(false);
 	let signInRequired = $state(false);
+	let retailFailed = $state(false);
 	let controller: AbortController;
 
 	async function sync() {
@@ -13,7 +16,9 @@
 		controller = new AbortController();
 		const signal = controller.signal;
 		failed = false;
+		started = false;
 		signInRequired = false;
+		retailFailed = false;
 		message = 'Starting your character sync...';
 
 		try {
@@ -24,6 +29,7 @@
 				throw new Error(result.error || 'Could not start the sync.');
 			}
 
+			started = true;
 			message = 'Syncing your characters. This may take a few minutes...';
 			while (!signal.aborted) {
 				const response = await fetch(resolve('/sync/run'), { signal, cache: 'no-store' });
@@ -38,6 +44,15 @@
 						message =
 							'Retail synced, but Forever could not be updated. Your saved data is still available.';
 						return;
+					}
+					if (result.progress) {
+						const progress: SyncProgress = result.progress;
+						message = progressMessage(progress);
+						retailFailed = 'retailFailed' in progress && progress.retailFailed;
+					} else if (result.queued) {
+						message = 'Waiting for a sync worker...';
+					} else {
+						message = 'Starting your character sync...';
 					}
 					await goto(resolve('/warband'));
 					return;
@@ -66,10 +81,14 @@
 	</h1>
 	<p role="status">{message}</p>
 	{#if !failed}
-		<p class="detail">
-			We're fetching your character information from Battle.net. Keep this page open while we
-			finish.
-		</p>
+		{#if started}
+			<p class="detail">
+				Your sync continues in the background. Return to this page to check its progress.
+			</p>
+		{/if}
+		{#if retailFailed}
+			<p class="detail">Retail could not be updated. We'll still try to update WoW: Forever.</p>
+		{/if}
 	{:else}
 		<div class="actions">
 			{#if signInRequired}

@@ -3,6 +3,7 @@ import { json } from '@sveltejs/kit';
 import { dev } from '$app/env';
 import { TRIGGER_SECRET_KEY } from '$app/env/private';
 import { syncAccount } from '#lib/trigger/sync.ts';
+import { readSyncProgress } from '#lib/sync-progress.ts';
 import type { RequestEvent, RequestHandler } from './$types';
 
 configure({ secretKey: TRIGGER_SECRET_KEY });
@@ -69,7 +70,14 @@ export const GET: RequestHandler = async (event) => {
 		return json({ error: 'Sync run not found.' }, { status: 404 });
 	}
 
-	if (!run.isCompleted) return json({ status: 'running' });
+	if (!run.isCompleted) {
+		const progress = readSyncProgress(run.metadata);
+		return json({
+			status: 'running',
+			queued: run.status === 'QUEUED' && !progress,
+			progress
+		});
+	}
 	event.cookies.delete(cookieName, { path: '/sync' });
 	if (!run.isSuccess) {
 		console.error('Account sync failed', { runId: run.id, status: run.status, error: run.error });

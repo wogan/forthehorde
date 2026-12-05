@@ -91,6 +91,70 @@ describe('sync task endpoint', () => {
 		expect(cookies.delete).toHaveBeenCalledWith('sync_run', { path: '/sync' });
 	});
 
+	it('returns only validated progress for an owned run', async () => {
+		mocks.retrieve.mockResolvedValue({
+			taskIdentifier: 'sync-account',
+			tags: ['sync-user:user-1'],
+			isCompleted: false,
+			status: 'EXECUTING',
+			payload: { token: 'secret' },
+			metadata: {
+				progress: {
+					stage: 'fetching',
+					product: 'retail',
+					completed: 22,
+					total: 35,
+					retailFailed: false,
+					token: 'secret'
+				},
+				secret: 'secret'
+			}
+		});
+		const { request } = event({ runId: 'run-1' });
+		expect(await (await GET(request)).json()).toEqual({
+			status: 'running',
+			queued: false,
+			progress: {
+				stage: 'fetching',
+				product: 'retail',
+				completed: 22,
+				total: 35,
+				retailFailed: false
+			}
+		});
+	});
+
+	it('reports queued and malformed progress without exposing metadata', async () => {
+		mocks.retrieve.mockResolvedValue({
+			taskIdentifier: 'sync-account',
+			tags: ['sync-user:user-1'],
+			isCompleted: false,
+			status: 'QUEUED',
+			metadata: { progress: { stage: 'fetching', product: 'retail', completed: 36, total: 35 } }
+		});
+		const { request } = event({ runId: 'run-1' });
+		expect(await (await GET(request)).json()).toEqual({
+			status: 'running',
+			queued: true,
+			progress: null
+		});
+	});
+
+	it('reports retry progress for an owned run', async () => {
+		mocks.retrieve.mockResolvedValue({
+			taskIdentifier: 'sync-account',
+			tags: ['sync-user:user-1'],
+			isCompleted: false,
+			status: 'QUEUED',
+			metadata: { progress: { stage: 'retrying', token: 'secret' } }
+		});
+		const { request } = event({ runId: 'run-1' });
+		expect(await (await GET(request)).json()).toEqual({
+			status: 'running',
+			queued: false,
+			progress: { stage: 'retrying' }
+		});
+	});
 	it('reports completion and clears the run', async () => {
 		mocks.retrieve.mockResolvedValue({
 			taskIdentifier: 'sync-account',

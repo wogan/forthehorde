@@ -9,15 +9,20 @@ const mocks = vi.hoisted(() => ({
 	media: vi.fn(),
 	retailAccount: vi.fn(),
 	syncForever: vi.fn(),
-	warn: vi.fn()
+	warn: vi.fn(),
+	metadataSet: vi.fn(),
+	metadataFlush: vi.fn().mockResolvedValue(undefined),
+	catchError: undefined as (() => Promise<void>) | undefined
 }));
 
 vi.mock('@trigger.dev/sdk', () => ({
-	task: (options: { run: typeof mocks.run }) => {
+	task: (options: { run: typeof mocks.run; catchError: typeof mocks.catchError }) => {
 		mocks.run = options.run;
+		mocks.catchError = options.catchError;
 		return options;
 	},
 	queue: vi.fn(),
+	metadata: { set: mocks.metadataSet, flush: mocks.metadataFlush },
 	logger: { log: vi.fn(), warn: mocks.warn }
 }));
 
@@ -87,6 +92,7 @@ describe('syncing unavailable professions', () => {
 		mocks.syncForever.mockReset().mockResolvedValue(undefined);
 		mocks.professions.mockReset();
 		mocks.warn.mockReset();
+		mocks.metadataSet.mockReset();
 		mocks.profile.mockReset().mockResolvedValue({
 			character_class: { name: 'Mage' },
 			race: { name: 'Orc' },
@@ -125,6 +131,39 @@ describe('syncing unavailable professions', () => {
 			mocks.run!({ token: 'token', user_id: '12345678-1234-4234-8234-123456789012' })
 		).rejects.toThrow('Retail unavailable');
 		expect(mocks.syncForever).toHaveBeenCalledOnce();
+		expect(mocks.metadataSet).toHaveBeenCalledWith('progress', {
+			stage: 'discovering',
+			product: 'forever',
+			retailFailed: true
+		});
+	});
+
+	it('reports Retail fetch progress before saving', async () => {
+		mocks.professions.mockResolvedValue(null);
+		await mocks.run!({ token: 'token', user_id: '12345678-1234-4234-8234-123456789012' });
+		expect(mocks.metadataSet.mock.calls).toEqual(
+			expect.arrayContaining([
+				[
+					'progress',
+					{ stage: 'fetching', product: 'retail', completed: 0, total: 1, retailFailed: false }
+				],
+				[
+					'progress',
+					{ stage: 'fetching', product: 'retail', completed: 1, total: 1, retailFailed: false }
+				],
+				['progress', { stage: 'saving', product: 'retail', retailFailed: false }]
+			])
+		);
+		const calls = mocks.metadataSet.mock.calls;
+		expect(calls.findIndex(([, value]) => value.stage === 'saving')).toBeGreaterThan(
+			calls.findIndex(([, value]) => value.stage === 'fetching' && value.completed === 1)
+		);
+	});
+
+	it('marks an interrupted attempt for retry without changing retry policy', async () => {
+		await mocks.catchError!();
+		expect(mocks.metadataSet).toHaveBeenCalledWith('progress', { stage: 'retrying' });
+		expect(mocks.metadataFlush).toHaveBeenCalled();
 	});
 
 	it('preserves stored professions and records the resource failure', async () => {

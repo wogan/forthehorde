@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
 	profile: vi.fn(),
 	media: vi.fn(),
 	professions: vi.fn(),
+	report: vi.fn(),
 	writes: [] as { table: string; rows: unknown; options: unknown }[]
 }));
 
@@ -46,6 +47,7 @@ import { syncForever } from './trigger/sync-forever';
 describe('Forever sync', () => {
 	beforeEach(() => {
 		mocks.writes.length = 0;
+		mocks.report.mockReset();
 		mocks.account.mockReset().mockResolvedValue({
 			wow_accounts: [
 				{
@@ -72,7 +74,7 @@ describe('Forever sync', () => {
 	});
 
 	it('saves basic realmless characters and preserves missing details', async () => {
-		await syncForever('token', 'user');
+		await syncForever('token', 'user', mocks.report);
 		const write = mocks.writes.find(({ table }) => table === 'characters')!;
 		expect(write.rows).toEqual([
 			expect.objectContaining({
@@ -93,13 +95,21 @@ describe('Forever sync', () => {
 		expect(mocks.writes.findLast(({ table }) => table === 'user_sync_state')?.rows).toEqual(
 			expect.objectContaining({ last_successful_sync_at: expect.any(String), last_error: null })
 		);
+		expect(mocks.report.mock.calls).toEqual([
+			[{ stage: 'saving', product: 'forever' }],
+			[{ stage: 'processing', product: 'forever', completed: 0, total: 1 }],
+			[{ stage: 'processing', product: 'forever', completed: 1, total: 1 }],
+			[{ stage: 'finishing', product: 'forever' }]
+		]);
 	});
 
 	it('records account 404 as unconfirmed without overwriting success or characters', async () => {
 		mocks.account.mockRejectedValue(
 			new core.ResponseError({ status: 404, statusText: '', data: null, headers: {} })
 		);
-		await expect(syncForever('token', 'user')).rejects.toBeInstanceOf(core.ResponseError);
+		await expect(syncForever('token', 'user', mocks.report)).rejects.toBeInstanceOf(
+			core.ResponseError
+		);
 		expect(mocks.writes.some(({ table }) => table === 'characters')).toBe(false);
 		const failure = mocks.writes.findLast(({ table }) => table === 'user_sync_state')?.rows;
 		expect(failure).toEqual(

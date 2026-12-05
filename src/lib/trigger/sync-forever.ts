@@ -3,12 +3,17 @@ import { api, BATTLE_NET_LOCALE, BATTLE_NET_REGION } from '#lib/blizzard/api.ts'
 import { userinfo } from '#lib/blizzard/userinfo.ts';
 import { foreverSyncResource } from '#lib/blizzard/product.ts';
 import { createSupabaseAdminClient } from '#lib/supabase/admin.ts';
+import type { ProductProgress } from '#lib/sync-progress.ts';
 
 function check(result: { error: { message: string } | null }) {
 	if (result.error) throw new Error(result.error.message);
 }
 
-export async function syncForever(token: string, userId: string): Promise<void> {
+export async function syncForever(
+	token: string,
+	userId: string,
+	report: (progress: ProductProgress) => void
+): Promise<void> {
 	const admin = createSupabaseAdminClient();
 	const started = new Date().toISOString();
 	const state = { user_id: userId, resource: foreverSyncResource(BATTLE_NET_REGION) };
@@ -45,6 +50,7 @@ export async function syncForever(token: string, userId: string): Promise<void> 
 		const account = await api.forever.profile(token);
 		fetchingAccount = false;
 		const characters = account.wow_accounts.flatMap((entry) => entry.characters);
+		report({ stage: 'saving', product: 'forever' });
 		const rows = characters.map((character) => ({
 			user_id: userId,
 			public_profile_id: profile.public_id,
@@ -78,6 +84,8 @@ export async function syncForever(token: string, userId: string): Promise<void> 
 				throw new Error('The database did not return every Forever character.');
 		}
 
+		let completed = 0;
+		report({ stage: 'processing', product: 'forever', completed, total: characters.length });
 		for (const character of characters) {
 			const characterId = ids.get(character.id);
 			if (!characterId) throw new Error('The database did not return a Forever character ID.');
@@ -155,7 +163,14 @@ export async function syncForever(token: string, userId: string): Promise<void> 
 					)
 				);
 			}
+			report({
+				stage: 'processing',
+				product: 'forever',
+				completed: ++completed,
+				total: characters.length
+			});
 		}
+		report({ stage: 'finishing', product: 'forever' });
 		check(
 			await admin.from('user_sync_state').upsert(
 				{

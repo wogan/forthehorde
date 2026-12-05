@@ -9,6 +9,7 @@ import type {
 	CharacterProfessions
 } from '#lib/blizzard/wow/profile.ts';
 import { createSupabaseAdminClient } from '#lib/supabase/admin.ts';
+import type { ProductProgress } from '#lib/sync-progress.ts';
 import type { SyncAccountInput, SyncAccountOutput } from './sync.ts';
 
 interface CharacterSyncData {
@@ -31,7 +32,10 @@ function guildKey(region: string, realmId: number, guildId: number) {
 	return `${region}:${realmId}:${guildId}`;
 }
 
-export async function syncRetail(payload: SyncAccountInput): Promise<SyncAccountOutput> {
+export async function syncRetail(
+	payload: SyncAccountInput,
+	report: (progress: ProductProgress) => void
+): Promise<SyncAccountOutput> {
 	const admin = createSupabaseAdminClient();
 	const startedAt = new Date().toISOString();
 	const syncState = {
@@ -76,6 +80,11 @@ export async function syncRetail(payload: SyncAccountInput): Promise<SyncAccount
 
 		const accountIds = accountProfile.wow_accounts.map(({ id }) => ({ id }));
 		const characterData: CharacterSyncData[] = [];
+		const total = accountProfile.wow_accounts.reduce(
+			(count, account) => count + account.characters.length,
+			0
+		);
+		report({ stage: 'fetching', product: 'retail', completed: 0, total });
 
 		for (const account of accountProfile.wow_accounts) {
 			for (const character of account.characters) {
@@ -106,9 +115,11 @@ export async function syncRetail(payload: SyncAccountInput): Promise<SyncAccount
 					media,
 					professions
 				});
+				report({ stage: 'fetching', product: 'retail', completed: characterData.length, total });
 			}
 		}
 
+		report({ stage: 'saving', product: 'retail' });
 		const guildsByKey = new Map<
 			string,
 			{
