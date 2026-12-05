@@ -15,25 +15,51 @@
 </script>
 
 <div class="warband">
+	<form class="products" method="POST" action="?/product" aria-label="World of Warcraft product">
+		<button type="submit" name="product" value="retail" aria-pressed={data.product === 'retail'}>
+			Retail
+		</button>
+		<button type="submit" name="product" value="forever" aria-pressed={data.product === 'forever'}>
+			WoW: Forever
+		</button>
+	</form>
 	{#await data.warband}
 		<div class="loading-warband" role="status">
 			<span class="loading-spinner" aria-hidden="true"></span>
 			<p>Loading your warband...</p>
 		</div>
 	{:then warband}
-		{@const maxLevelCount = warband.characters.filter((c) => c.level === MAX_LEVEL).length}
+		{@const maxLevelCount =
+			data.product === 'retail'
+				? warband.characters.filter((c) => c.level === MAX_LEVEL).length
+				: 0}
 		{@const chars = [...warband.characters].sort((a, b) => b.level - a.level)}
 		<header class="page-header">
 			<div>
 				<p class="eyebrow"><span aria-hidden="true"></span> Your collection</p>
 				<h1>Your warband<span class="heading-dot">.</span></h1>
-				<p class="intro">All your adventures, gathered in one place.</p>
+				<p class="intro">
+					Your {data.product === 'forever' ? 'WoW: Forever' : 'Retail'} adventures in the US region.
+				</p>
+				<p class="intro">
+					{#if warband.lastSuccessfulSyncAt}
+						Last successful sync: <time datetime={warband.lastSuccessfulSyncAt}>
+							{warband.lastSuccessfulSyncAt.slice(0, 10)}
+							{warband.lastSuccessfulSyncAt.slice(11, 16)} UTC
+						</time>
+					{:else}
+						Not successfully synced yet.
+					{/if}
+					<a href={resolve('/sync')}>Sync now</a>
+				</p>
 			</div>
 			<div class="summary" aria-label="Warband summary">
-				<div class="summary-item">
-					<span class="summary-value">{warband.characters.length}</span>
-					<span class="summary-label">Characters</span>
-				</div>
+				{#if warband.lastSuccessfulSyncAt || warband.characters.length}
+					<div class="summary-item">
+						<span class="summary-value">{warband.characters.length}</span>
+						<span class="summary-label">Characters</span>
+					</div>
+				{/if}
 				{#if warband.accountCount !== null}
 					<div class="summary-item">
 						<span class="summary-value">{warband.accountCount}</span>
@@ -48,6 +74,23 @@
 				{/if}
 			</div>
 		</header>
+
+		{#if warband.syncError}
+			<div class="notice" role="status">
+				<span class="notice-icon" aria-hidden="true">!</span>
+				<p>
+					<strong>Could not update {data.product === 'forever' ? 'Forever' : 'Retail'}.</strong>
+					{data.product === 'forever' && warband.syncError.includes('404')
+						? "We couldn't confirm your Forever roster. Saved characters are still shown."
+						: warband.syncError.includes('authorization expired (401)')
+							? 'Please sign out and sign in again. Your saved characters are still shown.'
+							: warband.syncError.includes('summary (403)')
+								? 'Blizzard denied access to this roster. Your saved characters are still shown.'
+								: 'Your last saved characters are still shown.'}
+					<a href={resolve('/sync')}>Retry sync</a>
+				</p>
+			</div>
+		{/if}
 
 		{#if warband.unavailableDetailsCount > 0}
 			<div class="notice" role="status">
@@ -160,8 +203,18 @@
 		{:else}
 			<section class="empty-state">
 				<p class="eyebrow">Your characters</p>
-				<h2>Your roster is empty</h2>
-				<p>No characters found. Have you logged into World of Warcraft in the last 30 days?</p>
+				{#if warband.syncError}
+					<h2>Roster unavailable</h2>
+					<p>We couldn't confirm your roster. Please retry the sync.</p>
+				{:else if !warband.lastSuccessfulSyncAt}
+					<h2>Not synced yet</h2>
+					<p>Sync your account to discover your characters.</p>
+				{:else}
+					<h2>Your roster is empty</h2>
+					<p>
+						No {data.product === 'forever' ? 'Forever' : 'Retail'} characters were found in the US region.
+					</p>
+				{/if}
 			</section>
 		{/if}
 	{:catch}
@@ -175,6 +228,30 @@
 <style>
 	.warband {
 		padding: 3.75rem 0 6rem;
+	}
+
+	.products {
+		display: flex;
+		gap: 0.5rem;
+		margin-bottom: 2rem;
+	}
+
+	.products button {
+		padding: 0.6rem 1rem;
+		border: 1px solid #51473a;
+		border-radius: 6px;
+		color: #c8c3ba;
+	}
+
+	.products button[aria-pressed='true'] {
+		border-color: #c99f67;
+		background: #30281f;
+		color: #f0dfc4;
+	}
+
+	.products button:focus-visible {
+		outline: 2px solid #e5c998;
+		outline-offset: 3px;
 	}
 
 	.loading-warband {

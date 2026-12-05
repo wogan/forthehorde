@@ -70,13 +70,23 @@ describe('authentication callback sync routing', () => {
 		['no successful sync', null, '/sync']
 	])('routes after %s', async (_description, timestamp, destination) => {
 		maybeSingle.mockResolvedValue({
-			data: timestamp ? { last_successful_sync_at: timestamp } : null,
+			data: timestamp ? { last_successful_sync_at: timestamp, last_attempt_at: timestamp } : null,
 			error: null
 		});
 
 		await expect(GET(event())).rejects.toMatchObject({ status: 303, location: destination });
 		expect(eq).toHaveBeenCalledWith('user_id', 'user-1');
 		expect(eq).toHaveBeenCalledWith('resource', 'account-profile');
+	});
+
+	it('syncs when Forever has never been attempted even if Retail is fresh', async () => {
+		maybeSingle
+			.mockResolvedValueOnce({
+				data: { last_successful_sync_at: '2026-11-23T00:59:59Z' },
+				error: null
+			})
+			.mockResolvedValueOnce({ data: null, error: null });
+		await expect(GET(event())).rejects.toMatchObject({ status: 303, location: '/sync' });
 	});
 
 	it('surfaces errors reading sync state', async () => {

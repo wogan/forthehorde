@@ -120,6 +120,21 @@ describe('sync task endpoint', () => {
 		log.mockRestore();
 	});
 
+	it('reports a Forever failure from a completed Retail sync', async () => {
+		mocks.retrieve.mockResolvedValue({
+			taskIdentifier: 'sync-account',
+			tags: ['sync-user:user-1'],
+			isCompleted: true,
+			isSuccess: true,
+			output: { forever_status: 'failed' }
+		});
+		const { request } = event({ runId: 'run-1' });
+		expect(await (await GET(request)).json()).toEqual({
+			status: 'completed',
+			foreverStatus: 'failed'
+		});
+	});
+
 	it('requests a new login when the provider token is missing', async () => {
 		const { request, signOut } = event({ token: null });
 		const response = await POST(request);

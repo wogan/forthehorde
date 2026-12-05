@@ -3,6 +3,14 @@ import { BATTLE_NET_CLIENT_ID, BATTLE_NET_CLIENT_SECRET } from '$app/env/private
 import { RateLimiterMemory, RateLimiterRes } from 'rate-limiter-flexible';
 import pRetry from 'p-retry';
 import type { Title, TitleIndex } from './wow/title';
+import { assertForeverAccount, foreverPath } from './wow/forever';
+import { DEFAULT_REGION } from './product';
+import type {
+	ForeverCharacter,
+	ForeverMedia,
+	ForeverProfile,
+	ForeverProfessions
+} from './wow/forever';
 import type {
 	Character,
 	CharacterMedia,
@@ -34,7 +42,7 @@ const limiter = new RateLimiterMemory({
 	duration: 1
 });
 
-export const BATTLE_NET_REGION = 'us';
+export const BATTLE_NET_REGION = DEFAULT_REGION;
 export const BATTLE_NET_LOCALE = 'en_US';
 
 const wowClient = await wow.createInstance(
@@ -107,9 +115,58 @@ async function optionalCharacterResource<T>(request: () => ResourceResponse<T>):
 	}
 }
 
+async function foreverRequest<T>(path: string, token: string): ResourceResponse<T> {
+	const url = new URL(path, `https://${BATTLE_NET_REGION}.api.blizzard.com`);
+	url.searchParams.set('namespace', `profile-forever-${BATTLE_NET_REGION}`);
+	url.searchParams.set('locale', BATTLE_NET_LOCALE);
+	const response = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+	if (!response.ok) {
+		throw new core.ResponseError({
+			status: response.status,
+			statusText: response.statusText,
+			headers: {},
+			data: null
+		});
+	}
+	return { data: await response.json() };
+}
+
+function applicationToken(): string {
+	const token = wowClient.defaults.token;
+	if (!token) throw new Error('Blizzard application token is unavailable.');
+	return token;
+}
+
 export const api = {
 	checkAuth,
 	profile: (token: string) => run(() => wowClient.accountProfile<Profile>({ token })),
+	forever: {
+		profile: async (token: string) => {
+			const account: unknown = await run(() => foreverRequest('/profile/user/wow', token));
+			assertForeverAccount(account);
+			return account;
+		},
+		character: {
+			profile: (character: ForeverCharacter) =>
+				optionalCharacterResource(() =>
+					foreverRequest<ForeverProfile>(foreverPath(character), applicationToken())
+				),
+			media: (character: ForeverCharacter) =>
+				optionalCharacterResource(() =>
+					foreverRequest<ForeverMedia>(
+						`${foreverPath(character)}/character-media`,
+						applicationToken()
+					)
+				),
+			professions: (character: ForeverCharacter) =>
+				optionalCharacterResource(() =>
+					foreverRequest<ForeverProfessions>(
+						`${foreverPath(character)}/professions`,
+						applicationToken()
+					)
+				)
+		}
+	},
 	character: {
 		profile: (char: Character) =>
 			optionalCharacterResource(() =>

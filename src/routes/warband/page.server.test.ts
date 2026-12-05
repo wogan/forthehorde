@@ -10,6 +10,7 @@ import { load } from './+page.server';
 
 function event(signOut: ReturnType<typeof vi.fn>) {
 	return {
+		cookies: { get: vi.fn() },
 		locals: {
 			supabase: {
 				auth: {
@@ -59,6 +60,7 @@ describe('warband loader', () => {
 			mocks.from.mockImplementation(admin.from.bind(admin));
 			const request = {
 				setHeaders: vi.fn(),
+				cookies: { get: vi.fn() },
 				locals: {
 					supabase: {
 						auth: {
@@ -150,8 +152,49 @@ describe('warband loader', () => {
 			expect(await (await load(request)).warband).toEqual({
 				characters: [],
 				accountCount: null,
+				lastSuccessfulSyncAt: null,
+				syncError: null,
 				unavailableDetailsCount: 0
 			});
+		});
+
+		it('loads only the signed-in user’s Forever roster using the saved selection', async () => {
+			const { request, requests } = setup({
+				profiles: { public_id: 'profile-1' },
+				user_sync_state: { account_count: 1, last_successful_sync_at: '2026-12-05T00:00:00Z' },
+				characters: [
+					{
+						id: 'forever-uuid',
+						blizzard_character_id: 123,
+						name: 'Example',
+						surname: 'Surname',
+						ruleset_name: 'Normal',
+						realm: null,
+						class: 'Mage',
+						race: 'Orc',
+						level: 10,
+						gender: 'Male',
+						faction: 'Horde',
+						character_extended: null,
+						character_media: null
+					}
+				],
+				character_sync_state: []
+			});
+			vi.mocked(request.cookies.get).mockReturnValue('forever');
+			const result = await (await load(request)).warband;
+			expect(result.characters[0]).toMatchObject({
+				id: 'forever-uuid',
+				name: 'Example Surname',
+				realm: 'Normal'
+			});
+			const roster = requests.find(({ table }) => table === 'characters')!;
+			expect(roster.role).toBe('admin');
+			expect(roster.url.searchParams.get('public_profile_id')).toBe('eq.profile-1');
+			expect(roster.url.searchParams.get('product')).toBe('eq.forever');
+			expect(
+				requests.find(({ table }) => table === 'user_sync_state')!.url.searchParams.get('resource')
+			).toBe('eq.account-profile:forever:us');
 		});
 
 		it.each(['user_sync_state', 'characters', 'character_sync_state'])(

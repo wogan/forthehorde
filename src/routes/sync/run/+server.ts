@@ -75,5 +75,10 @@ export const GET: RequestHandler = async (event) => {
 		console.error('Account sync failed', { runId: run.id, status: run.status, error: run.error });
 		return json({ status: 'failed', error: `Sync failed (${run.status}). Please retry.` });
 	}
-	return json({ status: 'completed' });
+	const output = run.output;
+	const foreverStatus =
+		output && typeof output === 'object' && 'forever_status' in output
+			? output.forever_status
+			: undefined;
+	return json({ status: 'completed', foreverStatus });
 };

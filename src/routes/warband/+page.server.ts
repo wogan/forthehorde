@@ -1,23 +1,37 @@
 import { redirect } from '@sveltejs/kit';
 import type { Character } from '#lib/model.ts';
+import { DEFAULT_REGION, foreverSyncResource } from '#lib/blizzard/product.ts';
 import { createSupabaseAdminClient } from '#lib/supabase/admin.ts';
-import type { PageServerLoad } from './$types';
+import type { Actions, PageServerLoad } from './$types';
+
+type Product = 'retail' | 'forever';
+const productFrom = (value: string | undefined | null): Product =>
+	value === 'forever' ? 'forever' : 'retail';
+const resourceFor = (product: Product) =>
+	product === 'forever' ? foreverSyncResource(DEFAULT_REGION) : 'account-profile';
 
 type CharacterRow = {
 	id: string;
 	blizzard_character_id: number;
 	name: string;
-	realm: string;
+	surname: string | null;
+	realm: string | null;
+	ruleset_name: string | null;
 	class: string;
 	race: string;
 	level: number;
 	gender: string;
 	faction: string;
-	character_extended: { active_spec: string | null; guilds: { name: string } | null } | null;
+	character_extended: {
+		active_spec: string | null;
+		guild_name: string | null;
+		guilds: { name: string } | null;
+	} | null;
 	character_media: { avatar: string; inset: string; main_raw: string } | null;
 };
 
-export const load = (async ({ locals, setHeaders }) => {
+export const load = (async ({ locals, setHeaders, cookies }) => {
+	const product = productFrom(cookies.get('warband_product'));
 	const timings: Record<string, number> = {};
 	const started = performance.now();
 	async function measure<T>(stage: string, operation: () => PromiseLike<T>): Promise<T> {
@@ -58,7 +72,7 @@ export const load = (async ({ locals, setHeaders }) => {
 			throw redirect(303, '/auth');
 		}
 		const warband = measure('warband_data', () =>
-			loadWarband(locals.supabase, admin, user.id, profile.public_id, measure)
+			loadWarband(locals.supabase, admin, user.id, profile.public_id, product, measure)
 		);
 		// Mark early rejections as handled until SvelteKit starts streaming the original promise.
 		void warband.catch(() => {});
@@ -68,7 +82,7 @@ export const load = (async ({ locals, setHeaders }) => {
 				`loader;dur=${Math.round((performance.now() - started) * 100) / 100}`
 			].join(', ')
 		});
-		return { warband };
+		return { warband, product };
 	} finally {
 		console.info('warband_timing', {
 			stage: 'loader_exit',
@@ -82,24 +96,29 @@ async function loadWarband(
 	admin: ReturnType<typeof createSupabaseAdminClient>,
 	userId: string,
 	publicProfileId: string,
+	product: Product,
 	measure: <T>(stage: string, operation: () => PromiseLike<T>) => Promise<T>
 ) {
 	const [syncResult, charactersResult] = await Promise.all([
 		measure('account_state', () =>
 			admin
 				.from('user_sync_state')
-				.select('account_count')
+				.select('account_count,last_successful_sync_at,last_error')
 				.eq('user_id', userId)
-				.eq('resource', 'account-profile')
+				.eq('resource', resourceFor(product))
 				.maybeSingle()
 		),
 		measure('characters', () =>
-			supabase
+			(product === 'forever' ? admin : supabase)
 				.from('characters')
 				.select(
-					'id,blizzard_character_id,name,realm,class,race,level,gender,faction,character_extended(active_spec,guilds(name)),character_media(avatar,inset,main_raw)'
+					product === 'forever'
+						? 'id,blizzard_character_id,name,surname,realm,ruleset_name,class,race,level,gender,faction,character_extended(active_spec,guild_name,guilds(name)),character_media(avatar,inset,main_raw)'
+						: 'id,blizzard_character_id,name,realm,class,race,level,gender,faction,character_extended(active_spec,guilds(name)),character_media(avatar,inset,main_raw)'
 				)
 				.eq('public_profile_id', publicProfileId)
+				.eq('product', product)
+				.eq('region', DEFAULT_REGION)
 				.order('level', { ascending: false })
 				.overrideTypes<CharacterRow[], { merge: false }>()
 		)
@@ -130,9 +149,10 @@ async function loadWarband(
 		const extended = row.character_extended;
 		const media = row.character_media;
 		return {
-			id: Number(row.blizzard_character_id),
-			name: row.name,
-			realm: row.realm,
+			id: row.id,
+			name: product === 'forever' && row.surname ? `${row.name} ${row.surname}` : row.name,
+			realm:
+				product === 'forever' ? (row.ruleset_name ?? 'Ruleset unavailable') : (row.realm ?? ''),
 			cls: row.class,
 			race: row.race,
 			level: row.level,
@@ -140,7 +160,7 @@ async function loadWarband(
 			faction: row.faction,
 			extra: Promise.resolve({
 				spec: extended?.active_spec ?? undefined,
-				guild: extended?.guilds?.name ?? undefined
+				guild: extended?.guild_name ?? extended?.guilds?.name ?? undefined
 			}),
 			media: Promise.resolve({
 				main: media?.main_raw ?? '',
@@ -153,6 +173,25 @@ async function loadWarband(
 	return {
 		characters,
 		accountCount: syncState?.account_count ?? null,
+		lastSuccessfulSyncAt: syncState?.last_successful_sync_at ?? null,
+		syncError: syncState?.last_error ?? null,
 		unavailableDetailsCount
 	};
 }
+
+export const actions: Actions = {
+	product: async ({ request, cookies }) => {
+		const form = await request.formData();
+		const value = form.get('product');
+		if (value !== 'retail' && value !== 'forever') {
+			return { error: 'Invalid product.' };
+		}
+		cookies.set('warband_product', value, {
+			path: '/',
+			httpOnly: true,
+			sameSite: 'lax',
+			maxAge: 60 * 60 * 24 * 365
+		});
+		throw redirect(303, '/warband');
+	}
+};

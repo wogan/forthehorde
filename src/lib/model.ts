@@ -9,7 +9,7 @@ type Media = {
 type Extra = { spec?: string; guild?: string };
 
 export interface Character {
-	id: number;
+	id: string;
 	name: string;
 	realm: string;
 	cls: string;
@@ -29,7 +29,7 @@ export function Character(
 	media: Promise<Media>
 ): Character {
 	return {
-		id: c.id,
+		id: String(c.id),
 		name: c.name,
 		realm: c.realm.name,
 		cls: c.playable_class.name,

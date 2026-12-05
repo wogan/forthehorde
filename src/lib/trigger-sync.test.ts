@@ -7,6 +7,8 @@ const mocks = vi.hoisted(() => ({
 	profile: vi.fn(),
 	protectedProfile: vi.fn(),
 	media: vi.fn(),
+	retailAccount: vi.fn(),
+	syncForever: vi.fn(),
 	warn: vi.fn()
 }));
 
@@ -24,7 +26,7 @@ vi.mock('#lib/blizzard/api.ts', () => ({
 	BATTLE_NET_LOCALE: 'en_US',
 	api: {
 		checkAuth: vi.fn(),
-		profile: vi.fn().mockResolvedValue({
+		profile: mocks.retailAccount.mockResolvedValue({
 			wow_accounts: [
 				{
 					id: 1,
@@ -75,11 +77,14 @@ vi.mock('#lib/supabase/admin.ts', () => ({
 	})
 }));
 
+vi.mock('./trigger/sync-forever.ts', () => ({ syncForever: mocks.syncForever }));
+
 import './trigger/sync';
 
 describe('syncing unavailable professions', () => {
 	beforeEach(() => {
 		mocks.writes.length = 0;
+		mocks.syncForever.mockReset().mockResolvedValue(undefined);
 		mocks.professions.mockReset();
 		mocks.warn.mockReset();
 		mocks.profile.mockReset().mockResolvedValue({
@@ -99,6 +104,27 @@ describe('syncing unavailable professions', () => {
 			bind_position: { zone: { name: 'Zone' }, map: { name: 'Map' } }
 		});
 		mocks.media.mockReset().mockResolvedValue({ assets: [] });
+	});
+
+	it('reports a Forever failure without discarding the Retail success', async () => {
+		mocks.professions.mockResolvedValue(null);
+		mocks.syncForever.mockRejectedValue(new Error('Forever unavailable'));
+		const result = await mocks.run!({
+			token: 'token',
+			user_id: '12345678-1234-4234-8234-123456789012'
+		});
+		expect(result).toMatchObject({ character_count: 1, forever_status: 'failed' });
+		expect(mocks.writes.filter(({ table }) => table === 'user_sync_state').at(-1)?.rows).toEqual(
+			expect.objectContaining({ last_successful_sync_at: expect.any(String) })
+		);
+	});
+
+	it('attempts Forever even if Retail fails', async () => {
+		mocks.retailAccount.mockRejectedValueOnce(new Error('Retail unavailable'));
+		await expect(
+			mocks.run!({ token: 'token', user_id: '12345678-1234-4234-8234-123456789012' })
+		).rejects.toThrow('Retail unavailable');
+		expect(mocks.syncForever).toHaveBeenCalledOnce();
 	});
 
 	it('preserves stored professions and records the resource failure', async () => {

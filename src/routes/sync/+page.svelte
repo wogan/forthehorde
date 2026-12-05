@@ -33,6 +33,12 @@
 					throw new Error(result.error || 'Could not check the sync status.');
 				}
 				if (result.status === 'completed') {
+					if (result.foreverStatus === 'failed') {
+						failed = true;
+						message =
+							'Retail synced, but Forever could not be updated. Your saved data is still available.';
+						return;
+					}
 					await goto(resolve('/warband'));
 					return;
 				}
@@ -59,4 +65,5 @@
 	{:else}
 		<button type="button" onclick={sync}>Retry sync</button>
 	{/if}
+	<a href={resolve('/warband')}>View saved warband</a>
 {/if}

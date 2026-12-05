@@ -1,6 +1,7 @@
 import { redirect } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { userinfo } from '#lib/blizzard/userinfo.ts';
+import { DEFAULT_REGION, foreverSyncResource } from '#lib/blizzard/product.ts';
 import { createSupabaseAdminClient } from '#lib/supabase/admin.ts';
 
 const SYNC_INTERVAL_MS = 60 * 60 * 1000;
@@ -66,5 +67,19 @@ export const GET: RequestHandler = async ({ locals, url, cookies }) => {
 	const syncAge = syncState?.last_successful_sync_at
 		? Date.now() - Date.parse(syncState.last_successful_sync_at)
 		: Infinity;
-	throw redirect(303, syncAge >= 0 && syncAge <= SYNC_INTERVAL_MS ? '/warband' : '/sync');
+	if (!Number.isFinite(syncAge) || syncAge < 0 || syncAge > SYNC_INTERVAL_MS) {
+		throw redirect(303, '/sync');
+	}
+
+	const { data: foreverState, error: foreverError } = await admin
+		.from('user_sync_state')
+		.select('last_attempt_at')
+		.eq('user_id', user.id)
+		.eq('resource', foreverSyncResource(DEFAULT_REGION))
+		.maybeSingle();
+	if (foreverError) throw foreverError;
+	const foreverAge = foreverState?.last_attempt_at
+		? Date.now() - Date.parse(foreverState.last_attempt_at)
+		: Infinity;
+	throw redirect(303, foreverAge >= 0 && foreverAge <= SYNC_INTERVAL_MS ? '/warband' : '/sync');
 };
