@@ -59,7 +59,7 @@ export function readSyncProgress(metadata: unknown): SyncProgress | null {
 
 export function progressMessage(progress: SyncProgress): string {
 	if (progress.stage === 'retrying') return 'Sync was interrupted. Retrying...';
-	const product = progress.product === 'retail' ? 'Retail' : 'WoW: Forever';
+	const product = progress.product === 'retail' ? 'Retail' : 'Forever';
 	switch (progress.stage) {
 		case 'discovering':
 			return `Finding your ${product} characters...`;

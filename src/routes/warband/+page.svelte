@@ -20,7 +20,7 @@
 			Retail
 		</button>
 		<button type="submit" name="product" value="forever" aria-pressed={data.product === 'forever'}>
-			WoW: Forever
+			Forever
 		</button>
 	</form>
 	{#await data.warband}
@@ -39,7 +39,7 @@
 				<p class="eyebrow"><span aria-hidden="true"></span> Your collection</p>
 				<h1>Your warband<span class="heading-dot">.</span></h1>
 				<p class="intro">
-					Your {data.product === 'forever' ? 'WoW: Forever' : 'Retail'} adventures in the US region.
+					Your {data.product === 'forever' ? 'Forever' : 'Retail'} adventures in the US region.
 				</p>
 				<p class="intro">
 					{#if warband.lastSuccessfulSyncAt}
@@ -242,12 +242,27 @@
 		border: 1px solid #51473a;
 		border-radius: 6px;
 		color: #c8c3ba;
+		cursor: pointer;
+		transition:
+			background-color 150ms ease,
+			border-color 150ms ease,
+			color 150ms ease;
 	}
 
 	.products button[aria-pressed='true'] {
 		border-color: #c99f67;
 		background: #30281f;
 		color: #f0dfc4;
+	}
+
+	.products button:hover {
+		border-color: #e5c998;
+		background: #3a3024;
+		color: #fff0d6;
+	}
+
+	.products button:active {
+		background: #51402d;
 	}
 
 	.products button:focus-visible {
@@ -280,6 +295,10 @@
 	}
 
 	@media (prefers-reduced-motion: reduce) {
+		.products button {
+			transition: none;
+		}
+
 		.loading-spinner {
 			animation: none;
 		}

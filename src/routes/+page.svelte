@@ -26,7 +26,7 @@
 			</div>
 			<aside class="card">
 				<p class="card-label">Your last sync</p>
-				<h2>{data.product === 'forever' ? 'WoW: Forever' : 'Retail'}</h2>
+				<h2>{data.product === 'forever' ? 'Forever' : 'Retail'}</h2>
 				{#if data.lastSuccessfulSyncAt}
 					<p>
 						Last successfully synced
@@ -51,7 +51,7 @@
 					place.
 				</p>
 				<SignInLink />
-				<p class="note">Retail and WoW: Forever &middot; US region</p>
+				<p class="note">Retail and Forever &middot; US region</p>
 			</div>
 			<aside class="card preview" aria-label="Warband preview">
 				<p class="card-label">Your collection</p>

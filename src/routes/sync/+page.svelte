@@ -105,7 +105,7 @@
 			</p>
 		{/if}
 		{#if retailFailed}
-			<p class="detail">Retail could not be updated. We'll still try to update WoW: Forever.</p>
+			<p class="detail">Retail could not be updated. We'll still try to update Forever.</p>
 		{/if}
 		{#if !checking && !started}
 			<div class="actions">

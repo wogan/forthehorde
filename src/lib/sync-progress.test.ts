@@ -15,6 +15,9 @@ describe('sync progress', () => {
 		expect(progressMessage({ stage: 'saving', product: 'retail', retailFailed: false })).toBe(
 			'Saving your Retail characters...'
 		);
+		expect(progressMessage({ stage: 'discovering', product: 'forever', retailFailed: false })).toBe(
+			'Finding your Forever characters...'
+		);
 		expect(progressMessage({ stage: 'retrying' })).toContain('Retrying');
 	});
 
